@@ -1,0 +1,14 @@
+# Only what differs from the defaults. All settings:
+# /usr/share/examples/noctalia/example.toml
+
+[shell]
+setup_wizard_enabled = false
+corner_radius_scale = 0.0
+
+[theme]
+mode = "dark"
+source = "custom"
+custom_palette = "Ember"
+
+[wallpaper]
+enabled = false
