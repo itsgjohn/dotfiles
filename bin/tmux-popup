@@ -84,8 +84,13 @@ cmd_run() {
     rm -f "$state/$origin.close" "$state/$origin.exit" "$state/$origin.cd"
     tmux kill-session -t "=$session" 2>/dev/null || :
 
+    # Same tmux server as the pane we came from (TMUX is "socket,pid,id").
+    socket=${TMUX:-}
+    socket=${socket%%,*}
+    [ -n "$socket" ] || die "not inside tmux"
+
     # Blocks until the popup session ends (key pressed again, or shell exited).
-    TMUX='' tmux new-session -s "$session" -c "$dir" \
+    TMUX='' tmux -S "$socket" new-session -s "$session" -c "$dir" \
         -e "TMUX_POPUP_EXIT=$state/$origin.exit" \; \
         set-option -t "=$session" status off \; \
         set-option -t "=$session" destroy-unattached on || :
