@@ -1,0 +1,17 @@
+# yazi keys: read from ~/.config/yazi/keymap.toml.
+# prepend_keymap puts these ahead of yazi's own keys for s and S.
+
+[[mgr.prepend_keymap]]
+on = "s"
+run = "plugin search fzf_filename"
+desc = "Search file names (fd + fzf)"
+
+[[mgr.prepend_keymap]]
+on = "S"
+run = "plugin search fzf_content"
+desc = "Search file contents (rg + fzf, ctrl-s toggles live rg)"
+
+[[mgr.prepend_keymap]]
+on = "<C-s>"
+run = "plugin search ripgrep_content"
+desc = "Search file contents, live ripgrep (ctrl-s toggles fzf)"

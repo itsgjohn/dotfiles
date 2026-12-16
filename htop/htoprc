@@ -1,0 +1,21 @@
+# htop: read from ~/.config/htop/htoprc. htop may rewrite this file when
+# you change settings in its F2 menu; those changes then show up in git.
+#
+# Columns: PID, user, CPU %, memory %, resident RAM, command.
+# RAM: plain numbers are KiB; htop switches to M and G as values grow, and
+# highlight_megabytes colours the megabyte and gigabyte digits.
+# Threads and kernel threads are hidden, so each program is one line.
+# Tree view shows background services under their parents, sorted by RAM
+# within each branch.
+fields=0 48 46 47 39 1
+hide_kernel_threads=1
+hide_userland_threads=1
+show_program_path=0
+highlight_megabytes=1
+highlight_base_name=1
+tree_view=1
+tree_view_always_by_pid=0
+sort_key=39
+sort_direction=-1
+tree_sort_key=39
+tree_sort_direction=-1

@@ -1,0 +1,25 @@
+#!/bin/sh
+# hx-cwd FILE [ARGS...]
+# Runs helix with ARGS. While helix runs, FILE is kept up to date with
+# helix's working directory, so after helix exits FILE holds the folder of
+# the last :cd. The fish function `hx` uses this to cd the shell on exit.
+set -eu
+
+[ $# -ge 1 ] || { echo "usage: hx-cwd FILE [ARGS...]" >&2; exit 2; }
+file=$1
+shift
+pid=$$
+
+# Watcher: reads /proc/PID/cwd with shell builtins only (no forks but sleep).
+# After `exec` below, PID is helix itself.
+(
+    trap '' INT
+    while [ -d "/proc/$pid" ]; do
+        if cd "/proc/$pid/cwd" 2>/dev/null; then
+            pwd -P >"$file" 2>/dev/null || :
+        fi
+        sleep 0.2
+    done
+) </dev/null >/dev/null 2>&1 &
+
+exec hx "$@"

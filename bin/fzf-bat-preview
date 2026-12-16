@@ -1,0 +1,17 @@
+#!/bin/sh
+# fzf-bat-preview FILE [LINE]
+# Preview for search.yazi's content search: shows FILE with bat, starting a
+# little above LINE and highlighting LINE.
+set -eu
+
+[ $# -ge 1 ] || { echo "usage: fzf-bat-preview FILE [LINE]" >&2; exit 2; }
+file=$1
+line=${2:-1}
+case $line in '' | *[!0-9]*) line=1 ;; esac
+
+height=${FZF_PREVIEW_LINES:-40}
+start=$((line - height / 3))
+[ "$start" -ge 1 ] || start=1
+
+exec bat --color=always --style=numbers,changes \
+    --highlight-line "$line" --line-range "$start:" -- "$file"

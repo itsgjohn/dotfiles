@@ -1,0 +1,116 @@
+#!/bin/sh
+# tmux-popup: a popup shell that carries its directory back.
+#
+#   tmux-popup toggle PANE SESSION DIR   (bound to a key in tmux.conf)
+#   tmux-popup run ORIGIN DIR            (runs inside the popup; internal)
+#
+# toggle from a normal pane opens a popup session "popup-N" (N = the pane's
+# number) that starts in DIR, the pane's current folder. Pressing the key
+# again inside the popup, or exiting its shell, closes the popup and deletes
+# the session. The popup's last folder is then sent back to the pane it was
+# opened from:
+#   fish  -> SIGUSR1; fish's handler (conf.d/tmux-popup.fish) cds and redraws
+#   yazi  -> `ya emit-to N cd DIR` (the `y` function starts yazi with
+#            --client-id N)
+#   hx    -> types  Esc :cd DIR Enter  into helix
+# Anything else in the pane is left alone.
+set -eu
+
+state="${XDG_RUNTIME_DIR:-/tmp}/tmux-popup-$(id -u)"
+
+die() { tmux display-message "tmux-popup: $*" 2>/dev/null || :; echo "tmux-popup: $*" >&2; exit 1; }
+
+# Quote a path for helix's command line.
+hx_quote() {
+    case $1 in
+    *[[:space:]\"\'\\]*) printf '"%s"' "$(printf '%s' "$1" | sed 's/[\\"]/\\&/g')" ;;
+    *) printf '%s' "$1" ;;
+    esac
+}
+
+send_back() {
+    origin=$1
+    dir=$2
+    pane="%$origin"
+
+    # The pane may have gone away while the popup was open.
+    info=$(tmux display-message -p -t "$pane" '#{pane_current_command} #{pane_pid} #{pane_current_path}' 2>/dev/null) || return 0
+    cmd=${info%% *}
+    rest=${info#* }
+    pid=${rest%% *}
+    here=${rest#* }
+    [ "$dir" != "$here" ] || return 0
+
+    case $cmd in
+    fish)
+        printf '%s\n' "$dir" >"$state/$origin.cd"
+        kill -USR1 "$pid" 2>/dev/null || rm -f "$state/$origin.cd"
+        ;;
+    yazi)
+        ya emit-to "$origin" cd "$dir" 2>/dev/null || :
+        ;;
+    hx | helix)
+        tmux send-keys -t "$pane" Escape
+        tmux send-keys -t "$pane" -l ":cd $(hx_quote "$dir")"
+        tmux send-keys -t "$pane" Enter
+        ;;
+    esac
+}
+
+cmd_toggle() {
+    [ $# -eq 3 ] || die "usage: tmux-popup toggle PANE SESSION DIR"
+    pane=$1 session=$2 dir=$3
+
+    case $session in
+    popup-*)
+        # Pressed inside the popup: remember where it is, then close it.
+        origin=${session#popup-}
+        printf '%s\n' "$dir" >"$state/$origin.close"
+        tmux kill-session -t "=$session"
+        return 0
+        ;;
+    esac
+
+    origin=${pane#%}
+    tmux display-popup -E -w 85% -h 80% -d "$dir" \
+        "$(command -v "$0" 2>/dev/null || printf '%s' "$0") run '$origin' \"\$PWD\""
+}
+
+cmd_run() {
+    [ $# -eq 2 ] || die "usage: tmux-popup run ORIGIN DIR"
+    origin=$1 dir=$2
+    session="popup-$origin"
+
+    rm -f "$state/$origin.close" "$state/$origin.exit" "$state/$origin.cd"
+    tmux kill-session -t "=$session" 2>/dev/null || :
+
+    # Blocks until the popup session ends (key pressed again, or shell exited).
+    TMUX='' tmux new-session -s "$session" -c "$dir" \
+        -e "TMUX_POPUP_EXIT=$state/$origin.exit" \; \
+        set-option -t "=$session" status off \; \
+        set-option -t "=$session" destroy-unattached on || :
+    tmux kill-session -t "=$session" 2>/dev/null || :
+
+    # The key's folder wins; otherwise what the shell wrote on exit.
+    new=
+    for f in "$state/$origin.close" "$state/$origin.exit"; do
+        if [ -s "$f" ]; then
+            IFS= read -r new <"$f" || :
+            break
+        fi
+    done
+    rm -f "$state/$origin.close" "$state/$origin.exit"
+
+    if [ -n "$new" ] && [ -d "$new" ]; then
+        send_back "$origin" "$new"
+    fi
+}
+
+mkdir -p "$state"
+chmod 700 "$state"
+
+case ${1:-} in
+toggle) shift; cmd_toggle "$@" ;;
+run) shift; cmd_run "$@" ;;
+*) die "usage: tmux-popup toggle PANE SESSION DIR | run ORIGIN DIR" ;;
+esac

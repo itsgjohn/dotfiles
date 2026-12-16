@@ -1,0 +1,2 @@
+# fish keeps its universal variables here; machine state, not config.
+fish_variables
