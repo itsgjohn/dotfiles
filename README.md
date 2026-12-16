@@ -42,8 +42,7 @@ its session. The popup's last folder then goes back to where you opened it:
 - **fish**: changes folder and redraws the prompt; half-typed input stays.
 - **yazi** (started with `y`): yazi moves to that folder.
 - **helix** (also helix opened from yazi's search): `:cd` to that folder is
-  typed into helix (Escape first, so you
-  end up in normal mode).
+  typed into helix (Escape first, so you end up in normal mode).
 
 ## Needs (inside the boxes)
 
