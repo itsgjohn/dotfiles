@@ -137,8 +137,10 @@ local function entry(_, job)
     local relative_path, row = parse_line(target)
     if relative_path and row then
       local absolute_path = cwd:join(Url(relative_path))
+      -- take the string first: ya.emit consumes the Url
+      local absolute_path_str = tostring(absolute_path)
       ya.emit("reveal", { absolute_path })
-      ya.emit("shell", { block = true, "hx " .. ya.quote(tostring(absolute_path) .. ":" .. row) })
+      ya.emit("shell", { block = true, "exec hx " .. ya.quote(absolute_path_str .. ":" .. row) })
     end
   else
     local absolute_path = cwd:join(Url(target))
@@ -148,7 +150,7 @@ local function entry(_, job)
     else
       ya.emit("reveal", { absolute_path })
       if is_text_file(absolute_path_str) then
-        ya.emit("shell", { block = true, "hx " .. ya.quote(absolute_path_str) })
+        ya.emit("shell", { block = true, "exec hx " .. ya.quote(absolute_path_str) })
       end
     end
   end

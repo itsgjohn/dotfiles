@@ -41,10 +41,23 @@ its session. The popup's last folder then goes back to where you opened it:
 
 - **fish**: changes folder and redraws the prompt; half-typed input stays.
 - **yazi** (started with `y`): yazi moves to that folder.
-- **helix**: `:cd` to that folder is typed into helix (Escape first, so you
+- **helix** (also helix opened from yazi's search): `:cd` to that folder is
+  typed into helix (Escape first, so you
   end up in normal mode).
 
 ## Needs (inside the boxes)
 
 fish, tmux, helix, yazi (with `ya`), ripgrep, fd, fzf, bat, eza, file,
 zoxide, htop. The box's terminfo has to know your terminal (`foot`).
+
+## Tests
+
+`tests/run.sh` installs into a throwaway home and drives fish, tmux, yazi,
+helix and htop through their own tmux server: the `y` and `hx` wrappers,
+search.yazi opening helix, the preview, the Alt+p popup from fish, yazi,
+helix and helix opened from yazi, fish starting tmux, and htoprc. Run it
+where those tools are installed, for example inside the box image:
+
+```sh
+podman run --rm -v "$PWD:/dotfiles:ro" ghcr.io/itsgjohn/podman-image:test sh /dotfiles/tests/run.sh
+```

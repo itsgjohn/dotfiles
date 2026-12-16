@@ -3,6 +3,7 @@
 #
 #   tmux-popup toggle PANE SESSION DIR   (bound to a key in tmux.conf)
 #   tmux-popup run ORIGIN DIR            (runs inside the popup; internal)
+#   tmux-popup start-dir PANE DIR        (prints the popup's start folder)
 #
 # toggle from a normal pane opens a popup session "popup-N" (N = the pane's
 # number) that starts in DIR, the pane's current folder. Pressing the key
@@ -12,7 +13,8 @@
 #   fish  -> SIGUSR1; fish's handler (conf.d/tmux-popup.fish) cds and redraws
 #   yazi  -> `ya emit-to N cd DIR` (the `y` function starts yazi with
 #            --client-id N)
-#   hx    -> types  Esc :cd DIR Enter  into helix
+#   hx    -> types  Esc :cd DIR Enter  into helix (also helix opened
+#            from yazi, which tmux reports as yazi)
 # Anything else in the pane is left alone.
 set -eu
 
@@ -28,6 +30,27 @@ hx_quote() {
     esac
 }
 
+# find_running PID NAME: print the pid of a process called NAME below PID
+# that is not stopped (Ctrl+Z), searching depth-first through /proc.
+# Helix opened from yazi runs as yazi's child, so tmux reports "yazi" for
+# the pane; this finds the helix inside.
+find_running() (
+    for c in $(cat "/proc/$1/task/"*/children 2>/dev/null); do
+        if [ "$(cat "/proc/$c/comm" 2>/dev/null)" = "$2" ]; then
+            pstate=$(sed 's/.*) \(.\).*/\1/' "/proc/$c/stat" 2>/dev/null)
+            if [ "$pstate" != T ]; then
+                echo "$c"
+                return 0
+            fi
+        fi
+        find_running "$c" "$2" && return 0
+    done
+    return 1
+)
+
+# proc_cwd PID: print that process's working directory.
+proc_cwd() (cd "/proc/$1/cwd" 2>/dev/null && pwd -P)
+
 send_back() {
     origin=$1
     dir=$2
@@ -39,6 +62,10 @@ send_back() {
     rest=${info#* }
     pid=${rest%% *}
     here=${rest#* }
+    if [ "$cmd" != hx ] && hxpid=$(find_running "$pid" hx); then
+        cmd=hx
+        here=$(proc_cwd "$hxpid") || here=
+    fi
     [ "$dir" != "$here" ] || return 0
 
     case $cmd in
@@ -57,6 +84,17 @@ send_back() {
     esac
 }
 
+# start_dir PANE DIR: the folder the popup starts in. DIR is what tmux
+# reports for the pane; helix inside yazi gets helix's folder instead.
+start_dir() {
+    pid=$(tmux display-message -p -t "$1" '#{pane_pid}' 2>/dev/null) || pid=
+    if [ -n "$pid" ] && hxpid=$(find_running "$pid" hx) && d=$(proc_cwd "$hxpid"); then
+        printf '%s\n' "$d"
+    else
+        printf '%s\n' "$2"
+    fi
+}
+
 cmd_toggle() {
     [ $# -eq 3 ] || die "usage: tmux-popup toggle PANE SESSION DIR"
     pane=$1 session=$2 dir=$3
@@ -72,6 +110,7 @@ cmd_toggle() {
     esac
 
     origin=${pane#%}
+    dir=$(start_dir "$pane" "$dir")
     tmux display-popup -E -w 85% -h 80% -d "$dir" \
         "$(command -v "$0" 2>/dev/null || printf '%s' "$0") run '$origin' \"\$PWD\""
 }
@@ -117,5 +156,6 @@ chmod 700 "$state"
 case ${1:-} in
 toggle) shift; cmd_toggle "$@" ;;
 run) shift; cmd_run "$@" ;;
+start-dir) shift; start_dir "$@" ;;
 *) die "usage: tmux-popup toggle PANE SESSION DIR | run ORIGIN DIR" ;;
 esac

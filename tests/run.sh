@@ -34,6 +34,28 @@ is_path() { [ "$(ppath "$1")" = "$2" ]; }
 shows() { tm capture-pane -p -t "$1" | grep -q -- "$2"; }
 no_session() { ! tm has-session -t "=$1" 2>/dev/null; }
 has_session() { tm has-session -t "=$1" 2>/dev/null; }
+# helix_in PANE: helix runs in that pane (directly, or opened from yazi)
+helix_in() {
+    pid=$(tm display-message -p -t "$1" '#{pane_pid}' 2>/dev/null) || return 1
+    hx_below "$pid" >/dev/null
+}
+hx_below() (
+    for c in $(cat "/proc/$1/task/"*/children 2>/dev/null); do
+        if [ "$(cat "/proc/$c/comm" 2>/dev/null)" = hx ]; then echo "$c"; return 0; fi
+        hx_below "$c" && return 0
+    done
+    return 1
+)
+no_helix_in() { ! helix_in "$1"; }
+helix_path() { pid=$(tm display-message -p -t "$1" '#{pane_pid}'); h=$(hx_below "$pid") && (cd "/proc/$h/cwd" && pwd -P); }
+is_helix_path() { [ "$(helix_path "$1")" = "$2" ]; }
+emit_cd() { ya emit-to "$1" cd "$2" 2>/dev/null; sleep 0.3; is_path main:1 "$2"; }
+# yazi's status bar shows permissions; helix's and fzf's screens don't
+yazi_ready() { shows "$1" '[-d]rw[-x]' && ! shows "$1" '[0-9]/[0-9] ─'; }
+helix_quit() {
+    tm send-keys -t "$1" Escape; tm send-keys -t "$1" -l ':q!'; tm send-keys -t "$1" Enter
+    until_ok 10 no_helix_in "$1" && until_ok 10 yazi_ready "$1"
+}
 dump() { echo "---- pane $1"; tm capture-pane -p -t "$1" | grep -v '^[[:space:]]*$' | tail -15; echo "----"; }
 
 echo "== tools"
@@ -85,7 +107,7 @@ origin_num() { tm display-message -p -t "$1" '#{pane_id}' | tr -d '%'; }
 # (stands in for display-popup, which needs a real terminal client).
 popup_open() {
     num=$(origin_num "$1")
-    dir=$(ppath "$1")
+    dir=$("$HOME/.local/bin/tmux-popup" start-dir "%$num" "$(ppath "$1")")
     tm new-window -d -n "pop$num" "\"$HOME/.local/bin/tmux-popup\" run '$num' '$dir'"
     until_ok 10 has_session "popup-$num" || return 1
     until_ok 10 is_cmd "=popup-$num:" fish
@@ -114,9 +136,7 @@ check "fish moved to the popup's folder" until_ok 10 is_path main:1 "$W/c"
 echo "-- y (yazi) wrapper and popup"
 tm send-keys -t main:1 "cd $W/a; y" Enter
 check "y starts yazi" until_ok 15 is_cmd main:1 yazi
-sleep 1
-ya emit-to "$num" cd "$W/d" 2>/dev/null
-check "ya emit-to reaches yazi; tmux sees its folder" until_ok 10 is_path main:1 "$W/d"
+check "ya emit-to reaches yazi; tmux sees its folder" until_ok 15 emit_cd "$num" "$W/d"
 check "popup opens from yazi" popup_open main:1
 check "popup starts in yazi's folder" is_path "=popup-$num:" "$W/d"
 tm send-keys -t "=popup-$num:" "cd $W/e" Enter
@@ -130,40 +150,54 @@ check "shell moved to yazi's folder" until_ok 5 is_path main:1 "$W/e"
 is_cmd main:1 fish || dump main:1
 
 echo "-- search.yazi"
-tm send-keys -t main:1 "cd $W/s; y" Enter
-until_ok 15 is_cmd main:1 yazi; sleep 1
+tm send-keys -t main:1 C-u "cd $W/s; y" Enter
+until_ok 15 is_cmd main:1 yazi
+until_ok 15 emit_cd "$num" "$W/s"
+until_ok 10 yazi_ready main:1
 tm send-keys -t main:1 s
-check "s opens file-name search" until_ok 10 shows main:1 '[0-9]/[0-9]'
-sleep 0.5; tm send-keys -t main:1 -l notes; sleep 1; tm send-keys -t main:1 Enter
-check "picked file opens in helix" until_ok 10 is_cmd main:1 hx
+check "s opens file-name search" until_ok 10 shows main:1 '[0-9]/[0-9] ─'
+sleep 1; tm send-keys -t main:1 -l notes
+check "file-name search filters" until_ok 5 shows main:1 ' 1/[0-9] ─'
+tm send-keys -t main:1 Enter
+check "picked file opens in helix" until_ok 10 helix_in main:1
 check "helix shows notes.txt" until_ok 5 shows main:1 'notes.txt'
-is_cmd main:1 hx || dump main:1
-tm send-keys -t main:1 Escape ':q!' Enter
-until_ok 10 is_cmd main:1 yazi
+helix_in main:1 || dump main:1
+check "helix quits back to yazi" helix_quit main:1
+
 tm send-keys -t main:1 S
 check "S opens content search" until_ok 10 shows main:1 'fzf>'
-sleep 0.5; tm send-keys -t main:1 -l needle; sleep 1
-check "content preview runs" until_ok 5 shows main:1 'find the needle'
+sleep 1; tm send-keys -t main:1 -l needle
+check "content search finds the line" until_ok 5 shows main:1 'notes.txt:7:find the needle'
 tm send-keys -t main:1 Enter
-check "match opens in helix" until_ok 10 is_cmd main:1 hx
-check "helix is on line 7" until_ok 5 shows main:1 '7:'
-is_cmd main:1 hx || dump main:1
-tm send-keys -t main:1 Escape ':q!' Enter
-until_ok 10 is_cmd main:1 yazi
+check "match opens in helix" until_ok 10 helix_in main:1
+check "helix is on line 7" until_ok 5 shows main:1 ' 7:1'
+helix_in main:1 || dump main:1
+
+echo "-- popup from helix opened by yazi"
+check "popup opens" popup_open main:1
+check "popup starts in helix's folder" is_path "=popup-$num:" "$W/s"
+tm send-keys -t "=popup-$num:" "cd $W/b" Enter
+until_ok 5 is_path "=popup-$num:" "$W/b"
+tm send-keys -K -c "$(popup_client "$num")" M-p
+check "popup closes" until_ok 10 no_session "popup-$num"
+check "helix (not yazi) moved to the popup's folder" until_ok 10 is_helix_path main:1 "$W/b"
+check "helix quits back to yazi" helix_quit main:1
+
 tm send-keys -t main:1 C-s
 check "Ctrl+s opens live ripgrep" until_ok 10 shows main:1 'rg>'
-sleep 0.5; tm send-keys -t main:1 -l needle; sleep 1.5; tm send-keys -t main:1 Enter
-check "live ripgrep match opens in helix" until_ok 10 is_cmd main:1 hx
-is_cmd main:1 hx || dump main:1
-tm send-keys -t main:1 Escape ':q!' Enter
-until_ok 10 is_cmd main:1 yazi
+sleep 1; tm send-keys -t main:1 -l needle
+check "live ripgrep finds the line" until_ok 5 shows main:1 'notes.txt:7:find the needle'
+tm send-keys -t main:1 Enter
+check "live ripgrep match opens in helix" until_ok 10 helix_in main:1
+helix_in main:1 || dump main:1
+check "helix quits back to yazi" helix_quit main:1
 tm send-keys -t main:1 q
-until_ok 10 is_cmd main:1 fish
+check "yazi quits" until_ok 10 is_cmd main:1 fish
 
 echo "-- hx wrapper and popup"
 tm send-keys -t main:1 C-u "cd $W/a; hx" Enter
 check "hx starts helix" until_ok 15 is_cmd main:1 hx
-sleep 1
+until_ok 10 shows main:1 ' NOR '
 tm send-keys -t main:1 Escape; tm send-keys -t main:1 -l ":cd $W/c"; tm send-keys -t main:1 Enter
 check "helix :cd changes its folder" until_ok 10 is_path main:1 "$W/c"
 check "popup opens from helix" popup_open main:1
