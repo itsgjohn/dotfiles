@@ -1,0 +1,15 @@
+# This repo is ~/.config itself, which also holds every other program's
+# settings. Ignore everything, then list what belongs to the repo.
+/*
+!/.gitignore
+!/README.md
+!/bin/
+!/fish/
+!/foot/
+!/htop/
+!/mango/
+!/noctalia/
+!/sh/
+!/tests/
+!/tmux/
+!/yazi/

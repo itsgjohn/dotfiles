@@ -6,7 +6,7 @@
 --- files open in helix instead of nvim, and the plocate mode is removed.
 ---
 --- Modes (first argument): fzf_filename, fzf_content, ripgrep_content.
---- Needs: fzf, rg, fd, bat, eza, file, and fzf-bat-preview (~/.local/bin).
+--- Needs: fzf, rg, fd, bat, eza, file, and fzf-bat-preview (~/.config/bin).
 local get_cwd = ya.sync(function() return cx.active.current.cwd end)
 
 local function fail(s, ...)
@@ -55,7 +55,8 @@ local rg_ignores, fd_ignores = build_ignores(ignore_dirs)
 
 local rg_base_command = " rg --hidden" .. rg_ignores .. " --no-heading --smart-case --line-number --color=always "
 local fzf_base_command = " fzf --no-multi --height 90% --margin 2% --padding 1% --border rounded --ansi "
-local fzf_bat_preview_command = " --preview 'fzf-bat-preview {1} {2}' "
+-- Called by its full path, so it works whatever PATH the box has.
+local fzf_bat_preview_command = " --preview '\"${XDG_CONFIG_HOME:-$HOME/.config}/bin/fzf-bat-preview\" {1} {2}' "
 local bat_preview_command =
   " --preview='if [ -d {} ]; then eza -1 --icons --color=always {} || ls -la --color=always {}; else bat --color=always {}; fi' "
 

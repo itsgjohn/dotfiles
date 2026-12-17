@@ -1,24 +1,41 @@
 # dotfiles
 
-Configs for the host home directory. The terminal tools (fish, tmux, helix,
-yazi, htop and the search helpers) run inside boxes, which mount `$HOME` at
-the same path, so they read these files from there.
+Configs for the host home directory. This repo is `~/.config` itself. The
+terminal tools (fish, tmux, helix, yazi, htop and the search helpers) run
+only inside boxes, which mount `$HOME` at the same path, so they read these
+files from there. Nothing here needs them on the host.
 
 ## Install
 
+The installer does this. By hand, on a fresh home:
+
 ```sh
-./install.sh --dry-run   # show what would change
-./install.sh             # link everything
+cd ~/.config
+git init
+git remote add origin https://github.com/itsgjohn/dotfiles
+git fetch origin
+git checkout -b master origin/master   # move clashing files aside first
 ```
 
-Each folder is linked into `~/.config`, and each script in `bin/` into
-`~/.local/bin`. Anything already there is renamed to `NAME.bak-DATE` first.
+`.gitignore` ignores everything in `~/.config` except this repo's own
+folders, so other programs' settings never show up in `git status`.
+
+## PATH
+
+The scripts live in `~/.config/bin`. It goes at the end of PATH, after the
+system folders, so a script can never take the place of a system command;
+none of them shares a name with one. `~/.local/bin` (pip, pipx, uv) stays.
+
+- **Host (dash login shell):** `sh/path.sh` adds it. The installer sources
+  it from `/etc/profile.d`, so everything started from the login session
+  (mango, foot) has it.
+- **Inside boxes (fish):** `fish/config.fish` adds it.
 
 ## What's here
 
 | Path | What it does |
 | --- | --- |
-| `fish/` | Interactive shell. Adds `~/.local/bin` to PATH, starts tmux, sets helix as editor, zoxide and fzf. |
+| `fish/` | Interactive shell inside boxes. Adds `~/.config/bin` to PATH, starts tmux, sets helix as editor, zoxide and fzf. |
 | `fish/functions/y.fish` | `y`: yazi; the shell moves to yazi's folder when you quit. |
 | `fish/functions/hx.fish` | `hx`: helix; the shell moves to helix's folder (after `:cd`) when it exits. |
 | `fish/conf.d/tmux-popup.fish` | Shell side of the popup (see below). |
@@ -28,10 +45,11 @@ Each folder is linked into `~/.config`, and each script in `bin/` into
 | `bin/tmux-popup` | Opens and closes the popup and carries its folder back. |
 | `bin/hx-cwd` | Runs helix and records its folder, for `hx`. |
 | `bin/fzf-bat-preview` | Preview for content search. |
+| `sh/path.sh` | Puts `~/.config/bin` on PATH for POSIX login shells (the host). |
 | `foot/`, `mango/`, `noctalia/` | Terminal, compositor and shell configs. |
 
-bash stays the login shell and the shell for scripts; fish is for
-interactive terminals. All scripts are POSIX sh.
+The host's shell is dash, and fish is only the interactive shell inside
+boxes. All scripts are POSIX sh.
 
 ## The popup (Alt+p)
 
@@ -51,7 +69,8 @@ zoxide, htop. The box's terminfo has to know your terminal (`foot`).
 
 ## Tests
 
-`tests/run.sh` installs into a throwaway home and drives fish, tmux, yazi,
+`tests/run.sh` copies the repo into a throwaway `~/.config`, checks the
+ignore rules and PATH, and drives fish, tmux, yazi,
 helix and htop through their own tmux server: the `y` and `hx` wrappers,
 search.yazi opening helix, the preview, the Alt+p popup from fish, yazi,
 helix and helix opened from yazi, fish starting tmux, and htoprc. Run it
