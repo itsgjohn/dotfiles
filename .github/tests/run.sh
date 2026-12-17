@@ -75,7 +75,7 @@ git --git-dir="$F/.config/dotfiles.git" --work-tree="$F" checkout -q
 check "checkout puts the files in ~" [ -f "$F/.config/tmux/tmux.conf" ]
 git --git-dir="$F/.config/dotfiles.git" config status.showUntrackedFiles no
 for s in dot tmux-popup hx-cwd fzf-bat-preview; do
-    check "~/.local/bin/$s is executable" [ -x "$F/.local/bin/$s" ]
+    check ".local/bin/$s is executable" [ -x "$F/.local/bin/$s" ]
 done
 check "no .git in ~, so searches in ~ work as usual" [ ! -e "$F/.git" ]
 check "only dot-folders at the top of ~" sh -c \
