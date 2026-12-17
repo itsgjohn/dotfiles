@@ -1,4 +1,4 @@
-# Shell side of the tmux popup (~/.config/bin/tmux-popup).
+# Shell side of the tmux popup (~/.local/bin/tmux-popup).
 
 status is-interactive; or return
 

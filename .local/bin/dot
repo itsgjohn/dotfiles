@@ -1,0 +1,12 @@
+#!/bin/sh
+# dot: git for these dotfiles.
+#
+# The dotfiles are a bare repo: git's data is in ~/.config/dotfiles.git and
+# the files themselves sit in their real places under ~. Use dot wherever
+# you would use git for them:
+#
+#   dot status              tracked files that changed
+#   dot add ~/.config/foot/foot.ini
+#   dot commit -m '...'
+#   dot push
+exec git --git-dir="$HOME/.config/dotfiles.git" --work-tree="$HOME" "$@"

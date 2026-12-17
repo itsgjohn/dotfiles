@@ -1,10 +1,13 @@
 #!/bin/sh
-# tests/run.sh: end-to-end checks of these dotfiles, meant to run inside the
+# .github/tests/run.sh: end-to-end checks of these dotfiles, meant to run inside the
 # box image (ghcr.io/itsgjohn/podman-image). Uses a throwaway HOME and its
 # own tmux server; prints ok/FAIL per check and exits non-zero on failure.
 set -u
 
-repo=$(cd -- "$(dirname -- "$0")/.." && pwd -P)
+# The repo's work tree: a normal checkout, or ~ itself with git's data in
+# ~/.config/dotfiles.git (the bare-repo setup).
+repo=$(cd -- "$(dirname -- "$0")/../.." && pwd -P)
+if [ -e "$repo/.git" ]; then gd=$repo/.git; else gd=$repo/.config/dotfiles.git; fi
 T=$(mktemp -d)
 export HOME="$T/home" XDG_RUNTIME_DIR="$T/run" TERM=xterm-256color
 unset XDG_CONFIG_HOME TMUX TMUX_PANE
@@ -63,25 +66,36 @@ for t in fish tmux hx yazi ya rg fd fzf bat eza file zoxide htop; do
     check "$t is installed" command -v "$t" >/dev/null
 done
 
-echo "== clone into ~/.config"
-# The repo is ~/.config itself. Copy the working tree there (so uncommitted
-# changes are tested too), and make it a git repo if the copy has none.
-mkdir -p "$HOME/.config"
-cp -R "$repo/." "$HOME/.config/"
-C=$HOME/.config
-[ -e "$C/.git" ] || git -C "$C" init -q
-for d in fish foot htop mango noctalia sh tmux yazi bin; do
-    check ".config/$d is there" [ -d "$C/$d" ]
+echo "== bare repo setup (the installer's three commands, committed files)"
+F=$T/fresh
+mkdir -p "$F"
+git clone -q --bare "$gd" "$F/.config/dotfiles.git"
+check "clone --bare" [ -d "$F/.config/dotfiles.git" ]
+git --git-dir="$F/.config/dotfiles.git" --work-tree="$F" checkout -q
+check "checkout puts the files in ~" [ -f "$F/.config/tmux/tmux.conf" ]
+git --git-dir="$F/.config/dotfiles.git" config status.showUntrackedFiles no
+for s in dot tmux-popup hx-cwd fzf-bat-preview; do
+    check "~/.local/bin/$s is executable" [ -x "$F/.local/bin/$s" ]
 done
-for s in tmux-popup hx-cwd fzf-bat-preview; do
-    check ".config/bin/$s is executable" [ -x "$C/bin/$s" ]
-done
-mkdir -p "$C/someapp" && echo x >"$C/someapp/settings" && echo x >"$C/stray-file"
-for f in someapp/settings stray-file; do
-    check "$f (another program's) is ignored" git -C "$C" check-ignore -q "$f"
-done
-for f in fish/config.fish bin/tmux-popup sh/path.sh .gitignore; do
-    check "$f is tracked, not ignored" sh -c "! git -C '$C' check-ignore -q '$f'"
+check "no .git in ~, so searches in ~ work as usual" [ ! -e "$F/.git" ]
+check "only dot-folders at the top of ~" sh -c \
+    "! git --git-dir='$F/.config/dotfiles.git' ls-files | grep -v '^\\.'"
+echo x >"$F/notes.txt"
+mkdir -p "$F/.config/someapp" && echo x >"$F/.config/someapp/settings"
+check "dot status (dash) is clean; other files in ~ are not shown" \
+    sh -c '[ -z "$(HOME=$1 dash "$1/.local/bin/dot" status --porcelain)" ]' _ "$F"
+echo "# changed" >>"$F/.config/tmux/tmux.conf"
+check "dot status shows a changed config" \
+    sh -c 'HOME=$1 "$1/.local/bin/dot" status --porcelain | grep -q "tmux/tmux.conf"' _ "$F"
+check "dot works from fish (PATH has ~/.local/bin)" \
+    env HOME="$F" fish -c 'dot status --porcelain | string match -q "*tmux.conf"'
+
+echo "== working tree into ~ (tests the uncommitted files too)"
+g() { git --git-dir="$gd" --work-tree="$repo" "$@"; }
+if [ "$gd" = "$repo/.git" ]; then others=-o; else others=; fi
+(cd "$repo" && g ls-files -c $others --exclude-standard | tar -cf - -T -) | (cd "$HOME" && tar -xf -)
+for d in fish foot htop mango noctalia tmux yazi; do
+    check ".config/$d is there" [ -d "$HOME/.config/$d" ]
 done
 
 echo "== PATH"
@@ -89,13 +103,7 @@ sys=/usr/local/bin:/usr/bin:/bin
 for s in tmux-popup hx-cwd fzf-bat-preview; do
     check "no system command is named $s" sh -c "! PATH=$sys command -v $s"
 done
-check "sh/path.sh adds ~/.config/bin last, once" env -i HOME="$HOME" PATH="$sys" sh -c \
-    '. "$HOME/.config/sh/path.sh"; . "$HOME/.config/sh/path.sh"; [ "$PATH" = "/usr/local/bin:/usr/bin:/bin:$HOME/.config/bin" ]'
-check "bash finds the scripts after sourcing it" env -i HOME="$HOME" PATH="$sys" bash -c \
-    '. "$HOME/.config/sh/path.sh"; command -v tmux-popup >/dev/null'
-check "fish: ~/.config/bin after the system folders" fish -c \
-    'set -l c (contains -i -- $HOME/.config/bin $PATH); and set -l u (contains -i -- /usr/bin $PATH); and test $c -gt $u'
-check "fish: ~/.local/bin kept" fish -c 'contains -- $HOME/.local/bin $PATH'
+check "fish: ~/.local/bin first" fish -c 'test "$PATH[1]" = $HOME/.local/bin'
 
 echo "== fish"
 check "config loads, EDITOR=hx" fish -c 'test "$EDITOR" = hx'
@@ -103,7 +111,7 @@ check "y and hx functions load" fish -c 'functions -q y; and functions -q hx'
 
 echo "== fzf-bat-preview"
 i=1; while [ $i -le 40 ]; do echo "line $i"; i=$((i + 1)); done >"$W/s/lines.txt"
-out=$(FZF_PREVIEW_LINES=12 "$HOME/.config/bin/fzf-bat-preview" "$W/s/lines.txt" 20 | sed 's/\x1b\[[0-9;]*m//g')
+out=$(FZF_PREVIEW_LINES=12 "$HOME/.local/bin/fzf-bat-preview" "$W/s/lines.txt" 20 | sed 's/\x1b\[[0-9;]*m//g')
 check "preview shows the matched line" sh -c 'printf "%s\n" "$1" | grep -q "line 20"' _ "$out"
 check "preview starts above the match" sh -c 'printf "%s\n" "$1" | head -1 | grep -q "line 16"' _ "$out"
 
@@ -128,8 +136,8 @@ origin_num() { tm display-message -p -t "$1" '#{pane_id}' | tr -d '%'; }
 # (stands in for display-popup, which needs a real terminal client).
 popup_open() {
     num=$(origin_num "$1")
-    dir=$("$HOME/.config/bin/tmux-popup" start-dir "%$num" "$(ppath "$1")")
-    tm new-window -d -n "pop$num" "\"$HOME/.config/bin/tmux-popup\" run '$num' '$dir'"
+    dir=$("$HOME/.local/bin/tmux-popup" start-dir "%$num" "$(ppath "$1")")
+    tm new-window -d -n "pop$num" "\"$HOME/.local/bin/tmux-popup\" run '$num' '$dir'"
     until_ok 10 has_session "popup-$num" || return 1
     until_ok 10 is_cmd "=popup-$num:" fish
 }

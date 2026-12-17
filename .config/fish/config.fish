@@ -1,17 +1,11 @@
 # fish is the interactive shell inside boxes only; the host runs dash.
 set -g fish_greeting
 
-# ~/.local/bin (pip --user, pipx, uv) first, as most systems do.
+# ~/.local/bin first, as most systems do: the scripts from these dotfiles
+# (dot, tmux-popup, hx-cwd, fzf-bat-preview) and pip, pipx and uv installs.
+# Boxes mount $HOME at the same path, so this works inside them too.
 if not contains -- $HOME/.local/bin $PATH
     set -gx PATH $HOME/.local/bin $PATH
-end
-
-# Scripts from these dotfiles (tmux-popup, hx-cwd, fzf-bat-preview), last,
-# so none of them can take the place of a system command with the same name.
-# Boxes mount $HOME at the same path, so this works inside them too.
-set -l dotfiles_bin (path dirname $__fish_config_dir)/bin
-if not contains -- $dotfiles_bin $PATH
-    set -gx PATH $PATH $dotfiles_bin
 end
 
 # helix for editing, also when yazi opens a file.

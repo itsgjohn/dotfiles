@@ -1,7 +1,7 @@
 # helix; when it exits, the shell moves to helix's folder, so a :cd inside
-# helix carries over. The work is done by ~/.config/bin/hx-cwd.
+# helix carries over. The work is done by ~/.local/bin/hx-cwd.
 function hx --wraps hx --description 'helix, then cd to its folder on exit'
-    set -l hx_cwd (path dirname $__fish_config_dir)/bin/hx-cwd
+    set -l hx_cwd $HOME/.local/bin/hx-cwd
     if not test -x $hx_cwd
         command hx $argv
         return
