@@ -1,0 +1,28 @@
+#!/bin/sh
+# tmux-idle-kill: close sessions that no terminal shows any more, but only
+# if nothing is running in them.
+#
+# Run by tmux's client-detached hook (tmux.conf) whenever a terminal leaves
+# tmux. A session is closed when it has been attached at least once (tmux.conf
+# marks it with @seen), no client is attached now, and every pane sits at a
+# shell prompt. A session with something running (a build, an editor, a long
+# command) stays, so you can pick it again from tmux-pick; it is closed the
+# next time a terminal leaves tmux after it has gone idle.
+#
+# Every session is checked, rather than just the one the terminal showed,
+# because tmux's hook can't always say which session that was.
+set -u
+
+tmux list-sessions -F '#{session_id} #{session_attached} #{@seen}' 2>/dev/null |
+while read -r id attached seen; do
+    if [ "$attached" -ne 0 ] || [ "$seen" != 1 ]; then continue; fi
+    idle=yes
+    for cmd in $(tmux list-panes -s -t "$id" -F '#{pane_current_command}' 2>/dev/null); do
+        case ${cmd#-} in
+        fish | sh | ash | dash | bash | zsh) ;;
+        *) idle=no ;;
+        esac
+    done
+    if [ "$idle" = yes ]; then tmux kill-session -t "$id"; fi
+done
+exit 0

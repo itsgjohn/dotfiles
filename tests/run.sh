@@ -1,13 +1,10 @@
 #!/bin/sh
-# .github/tests/run.sh: end-to-end checks of these dotfiles, meant to run inside the
-# box image (ghcr.io/itsgjohn/podman-image). Uses a throwaway HOME and its
-# own tmux server; prints ok/FAIL per check and exits non-zero on failure.
+# tests/run.sh: end-to-end checks of these dotfiles, meant to run inside a
+# box (ghcr.io/itsgjohn/podman-image). Uses a throwaway HOME and its own
+# tmux server; prints ok/FAIL per check and exits non-zero on failure.
 set -u
 
-# The repo's work tree: a normal checkout, or ~ itself with git's data in
-# ~/.config/dotfiles.git (the bare-repo setup).
-repo=$(cd -- "$(dirname -- "$0")/../.." && pwd -P)
-if [ -e "$repo/.git" ]; then gd=$repo/.git; else gd=$repo/.config/dotfiles.git; fi
+repo=$(cd -- "$(dirname -- "$0")/.." && pwd -P)
 T=$(mktemp -d)
 export HOME="$T/home" XDG_RUNTIME_DIR="$T/run" TERM=xterm-256color
 unset XDG_CONFIG_HOME TMUX TMUX_PANE
@@ -66,41 +63,26 @@ for t in fish tmux hx yazi ya rg fd fzf bat eza file zoxide htop; do
     check "$t is installed" command -v "$t" >/dev/null
 done
 
-echo "== bare repo setup (the installer's three commands, committed files)"
+echo "== plain clone (what the installer does)"
 F=$T/fresh
-mkdir -p "$F"
-git clone -q --bare "$gd" "$F/.config/dotfiles.git"
-check "clone --bare" [ -d "$F/.config/dotfiles.git" ]
-git --git-dir="$F/.config/dotfiles.git" --work-tree="$F" checkout -q
-check "checkout puts the files in ~" [ -f "$F/.config/tmux/tmux.conf" ]
-git --git-dir="$F/.config/dotfiles.git" config status.showUntrackedFiles no
-for s in dot tmux-popup hx-cwd fzf-bat-preview; do
+git clone -q "$repo" "$F"
+for s in tmux-pick tmux-idle-kill tmux-popup hx-cwd fzf-bat-preview; do
     check ".local/bin/$s is executable" [ -x "$F/.local/bin/$s" ]
 done
-check "no .git in ~, so searches in ~ work as usual" [ ! -e "$F/.git" ]
-check "only dot-folders at the top of ~" sh -c \
-    "! git --git-dir='$F/.config/dotfiles.git' ls-files | grep -v '^\\.'"
-echo x >"$F/notes.txt"
-mkdir -p "$F/.config/someapp" && echo x >"$F/.config/someapp/settings"
-check "dot status (dash) is clean; other files in ~ are not shown" \
-    sh -c '[ -z "$(HOME=$1 dash "$1/.local/bin/dot" status --porcelain)" ]' _ "$F"
-echo "# changed" >>"$F/.config/tmux/tmux.conf"
-check "dot status shows a changed config" \
-    sh -c 'HOME=$1 "$1/.local/bin/dot" status --porcelain | grep -q "tmux/tmux.conf"' _ "$F"
-check "dot works from fish (PATH has ~/.local/bin)" \
-    env HOME="$F" fish -c 'dot status --porcelain | string match -q "*tmux.conf"'
+for d in mango noctalia foot; do
+    check "no .config/$d (portable tools only)" [ ! -e "$F/.config/$d" ]
+done
+check "no dot script" [ ! -e "$F/.local/bin/dot" ]
 
 echo "== working tree into ~ (tests the uncommitted files too)"
-g() { git --git-dir="$gd" --work-tree="$repo" "$@"; }
-if [ "$gd" = "$repo/.git" ]; then others=-o; else others=; fi
-(cd "$repo" && g ls-files -c $others --exclude-standard | tar -cf - -T -) | (cd "$HOME" && tar -xf -)
-for d in fish foot htop mango noctalia tmux yazi; do
+(cd "$repo" && git ls-files -c -o --exclude-standard -- .config .local | tar -cf - -T -) | (cd "$HOME" && tar -xf -)
+for d in fish htop tmux yazi; do
     check ".config/$d is there" [ -d "$HOME/.config/$d" ]
 done
 
 echo "== PATH"
 sys=/usr/local/bin:/usr/bin:/bin
-for s in tmux-popup hx-cwd fzf-bat-preview; do
+for s in tmux-pick tmux-idle-kill tmux-popup hx-cwd fzf-bat-preview; do
     check "no system command is named $s" sh -c "! PATH=$sys command -v $s"
 done
 check "fish: ~/.local/bin first" fish -c 'test "$PATH[1]" = $HOME/.local/bin'
@@ -120,15 +102,23 @@ printf 'alpha\nbeta\n\n\n\n\nfind the needle here\n' >"$W/s/notes.txt"
 echo "nothing" >"$W/s/sub/other.txt"
 
 echo "== tmux"
-cat >"$T/test.conf" <<CONF
-source-file $HOME/.config/tmux/tmux.conf
-# detached test sessions would be destroyed at once otherwise
-set -g destroy-unattached off
-CONF
-tm -f "$T/test.conf" new-session -d -s main -x 200 -y 50 -c "$W/a"
+tm -f "$HOME/.config/tmux/tmux.conf" new-session -d -s main -x 200 -y 50 -c "$W/a"
 check "tmux starts with tmux.conf" has_session main
 check "panes run fish" until_ok 10 is_cmd main:1 fish
 check "Alt+p is bound" sh -c 'tmux -L test list-keys -T root M-p | grep -q tmux-popup'
+check "copy mode uses vi keys" sh -c '[ "$(tmux -L test show -gwv mode-keys)" = vi ]'
+check "y in copy mode copies" sh -c 'tmux -L test list-keys -T copy-mode-vi y | grep -q copy-selection'
+check "copies go to the clipboard (OSC 52)" sh -c '[ "$(tmux -L test show -sv set-clipboard)" = on ]'
+check "client-detached hook runs tmux-idle-kill" sh -c 'tmux -L test show-hooks -g client-detached | grep -q tmux-idle-kill'
+
+echo "-- copy mode"
+tm send-keys -t main:1 'echo copy-me-please' Enter
+until_ok 5 shows main:1 '^copy-me-please'
+tm copy-mode -t main:1
+tm send-keys -t main:1 -X search-backward 'copy-me-please'
+tm send-keys -t main:1 v; tm send-keys -t main:1 E; tm send-keys -t main:1 y
+check "v, E, y copies the word into tmux's buffer" until_ok 5 sh -c '[ "$(tmux -L test show-buffer)" = copy-me-please ]'
+tm send-keys -t main:1 C-u 'clear' Enter
 
 origin_num() { tm display-message -p -t "$1" '#{pane_id}' | tr -d '%'; }
 
@@ -241,12 +231,52 @@ check "helix quits" until_ok 10 is_cmd main:1 fish
 check "shell moved to helix's folder" until_ok 5 is_path main:1 "$W/d"
 is_cmd main:1 fish || dump main:1
 
-echo "== fish starts tmux"
-tm new-window -d -n auto "env -u TMUX -u TMUX_PANE fish -i"
-check "interactive fish outside tmux starts tmux" until_ok 10 sh -c 'tmux list-sessions >/dev/null 2>&1'
-tmux kill-server 2>/dev/null
+echo "== session picker and idle closing"
+# Terminals are panes of an outer tmux server ("term"); the sessions they
+# open live on the test server, as they would on the default one.
+O() { tmux -L term "$@"; }
+TT=$T/tt; mkdir -p "$TT"
+cat >"$TT/tmux" <<SH
+#!/bin/sh
+exec $(command -v tmux) -L test "\$@"
+SH
+chmod 755 "$TT/tmux"
+open_term() { O new-session -d -s "$1" -x 150 -y 40 "env -u TMUX -u TMUX_PANE PATH=$TT:\$PATH fish -i"; }
+clients_of() { tm list-clients -F '#{session_name}' | grep -c -x "$1"; }
+tm kill-server 2>/dev/null
+open_term t1
+check "first terminal: no sessions yet, one starts at once" until_ok 15 sh -c '[ "$(tmux -L test list-sessions 2>/dev/null | wc -l)" -eq 1 ]'
+first=$(tm list-sessions -F '#{session_name}' | head -1)
+tm new-session -d -s popup-99
+open_term t2
+check "second terminal: picker lists the session" until_ok 15 sh -c 'tmux -L term capture-pane -p -t t2 | grep -q "^  $1:"' _ "$first"
+check "picker leaves popup sessions out" sh -c '! tmux -L term capture-pane -p -t t2 | grep -q popup-99'
+check "picker offers a new session" sh -c 'tmux -L term capture-pane -p -t t2 | grep -q "+ new session"'
+O send-keys -t t2 -l "$first"; O send-keys -t t2 Enter
+check "Enter attaches to the picked session" until_ok 10 sh -c '[ "$(tmux -L test list-clients -F "#{session_name}" | grep -c -x "$1")" -eq 2 ]' _ "$first"
+open_term t3
+until_ok 15 sh -c 'tmux -L term capture-pane -p -t t3 | grep -q "+ new session"'
+O send-keys -t t3 -l project; O send-keys -t t3 Enter
+check "typing a new name starts that session" until_ok 10 has_session project
+O kill-session -t t2
+sleep 1
+check "closing one of two terminals keeps the session" has_session "$first"
+tm send-keys -t "=project:" 'sleep 300' Enter
+until_ok 5 is_cmd "=project:" sleep
+O kill-session -t t3
+sleep 1
+check "closing a terminal with something running keeps the session" has_session project
+O kill-session -t t1
+check "closing the last terminal at a prompt closes the session" until_ok 5 no_session "$first"
+open_term t4
+until_ok 15 sh -c 'tmux -L term capture-pane -p -t t4 | grep -q "+ new session"'
+O send-keys -t t4 -l project; O send-keys -t t4 Enter
+check "the kept session can be picked again" until_ok 10 sh -c '[ "$(tmux -L test list-clients -F "#{session_name}")" = project ]'
+O kill-server 2>/dev/null
+tm kill-server 2>/dev/null
 
 echo "== htop"
+tm -f "$HOME/.config/tmux/tmux.conf" new-session -d -s main -x 200 -y 50 -c "$W/a"
 cp "$HOME/.config/htop/htoprc" "$T/htoprc.before"
 tm new-window -d -n htop htop
 check "htop shows RES and the tree" until_ok 10 shows main:htop 'RES'

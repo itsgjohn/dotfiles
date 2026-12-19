@@ -1,0 +1,38 @@
+#!/bin/sh
+# tmux-pick: choose a tmux session when a terminal opens (fish runs this
+# when it starts outside tmux).
+#
+# With no sessions yet it starts a new one straight away. Otherwise fzf
+# lists "new session" and every session (popup sessions left out):
+#   Enter on a session      attach to it
+#   Enter on "new session"  start a new session
+#   type a name, no match   start a new session with that name
+#   Esc                     start a new session
+set -u
+
+new() {
+    if [ -n "${1:-}" ]; then exec tmux new-session -s "$1"; fi
+    exec tmux new-session
+}
+
+command -v fzf >/dev/null 2>&1 || new
+
+# One line per session: "NAME:  N window(s) (attached)". tmux session names
+# can't contain a colon, so the name is everything before the first one.
+list=$(tmux list-sessions -F '#{session_name}:  #{session_windows} window(s)#{?session_attached, (attached),}' 2>/dev/null |
+    grep -v '^popup-[0-9]*:') || list=
+[ -n "$list" ] || new
+
+NEW='+ new session'
+out=$(printf '%s\n%s\n' "$NEW" "$list" |
+    fzf --print-query --no-sort --reverse --height=~40% \
+        --prompt='tmux> ' --header='Enter: attach, or type a name for a new session') || :
+
+query=$(printf '%s\n' "$out" | sed -n 1p)
+pick=$(printf '%s\n' "$out" | sed -n 2p)
+
+case $pick in
+"") new "$query" ;;
+"$NEW") new ;;
+*) exec tmux attach-session -t "=${pick%%:*}" ;;
+esac
